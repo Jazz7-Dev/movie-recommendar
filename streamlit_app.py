@@ -76,7 +76,7 @@ new_df, similarity_matrices, actor_map, movie_stats = load_data()
 THEME_SEARCHES = {
     "Horror": {
         "triggers": [
-            "scary", "horror", "haunted", "ghost", "ghosts", "creepy",
+            "scary", "scarry", "scarey", "horror", "haunted", "ghost", "ghosts", "creepy",
             "terrifying", "frightening", "spooky", "paranormal", "supernatural",
             "demon", "demons", "zombie", "zombies", "slasher", "killer"
         ],
@@ -262,6 +262,7 @@ def perform_recommendation(movie_name, basis_name):
     st.session_state['cached_posters'] = rec_posters
     st.session_state['cached_scores'] = scores
     st.session_state['cached_basis_str'] = basis_map.get(basis_name, "are similar to")
+    st.session_state['cached_heading'] = None
 
 def detect_theme_query(user_text):
     text = user_text.lower()
@@ -294,7 +295,6 @@ def perform_theme_lookup(theme_name, config):
     rec_ids = [movie[4] for movie in ranked_movies]
     posters = asyncio.run(preprocess.fetch_posters_async(rec_ids))
 
-    st.session_state['search_movie'] = theme_name
     st.session_state['search_basis'] = 'Genre'
     st.session_state['view_state'] = 'recommend'
     st.session_state['detail_movie'] = None
@@ -302,6 +302,7 @@ def perform_theme_lookup(theme_name, config):
     st.session_state['cached_posters'] = posters
     st.session_state['cached_scores'] = [f"{movie[0]}%" for movie in ranked_movies]
     st.session_state['cached_basis_str'] = f"match the **{theme_name}** theme"
+    st.session_state['cached_heading'] = f"{theme_name} movies"
 
     return bool(rec_names)
 
@@ -327,6 +328,7 @@ def perform_actor_lookup(actor_name):
     st.session_state['cached_posters'] = posters
     st.session_state['cached_scores'] = [] # Direct lookup has no % score
     st.session_state['cached_basis_str'] = f"star **{real_actor_name.title()}**"
+    st.session_state['cached_heading'] = None
     st.session_state['view_state'] = 'recommend'
     
     return True, real_actor_name.title()
@@ -378,6 +380,7 @@ if 'cached_movies' not in st.session_state: st.session_state['cached_movies'] = 
 if 'cached_posters' not in st.session_state: st.session_state['cached_posters'] = []
 if 'cached_scores' not in st.session_state: st.session_state['cached_scores'] = []
 if 'cached_basis_str' not in st.session_state: st.session_state['cached_basis_str'] = ""
+if 'cached_heading' not in st.session_state: st.session_state['cached_heading'] = None
 if 'show_ai_box' not in st.session_state: st.session_state['show_ai_box'] = False
 
 # --- 6. RENDER FUNCTIONS ---
@@ -389,7 +392,9 @@ def render_recommendations():
     if not movies:
         return
         
-    if "star" in st.session_state['cached_basis_str']:
+    if st.session_state.get('cached_heading'):
+        st.markdown(f"### {st.session_state['cached_heading']}")
+    elif "star" in st.session_state['cached_basis_str']:
         st.markdown(f"### Movies starring {st.session_state['cached_basis_str'].replace('star', '').strip()}")
     else:
         st.markdown(f"### Results for *{st.session_state['search_movie']}*")
@@ -565,6 +570,8 @@ def main():
     try:
         if st.session_state['view_state'] == 'describe':
              row = new_df[new_df['title'] == st.session_state['detail_movie']]
+        elif st.session_state['view_state'] == 'recommend' and st.session_state['cached_movies']:
+             row = new_df[new_df['title'] == st.session_state['cached_movies'][0]]
         else:
              row = new_df[new_df['title'] == selected_movie]
 
