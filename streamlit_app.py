@@ -61,10 +61,33 @@ def load_data():
     if os.path.exists(r'Files/actor_movies.pkl'):
         with open(r'Files/actor_movies.pkl', 'rb') as f:
             actor_map = pickle.load(f)
-            
-    return new_df, loaded_sims, actor_map
 
-new_df, similarity_matrices, actor_map = load_data()
+    movie_stats = {}
+    if os.path.exists(r'Files/movies2_dict.pkl'):
+        with open(r'Files/movies2_dict.pkl', 'rb') as f:
+            movies2 = pd.DataFrame.from_dict(pickle.load(f))
+        movies2 = movies2.sort_values('popularity', ascending=False).drop_duplicates('title')
+        movie_stats = movies2.set_index('title')[['popularity', 'vote_average', 'vote_count']].to_dict('index')
+
+    return new_df, loaded_sims, actor_map, movie_stats
+
+new_df, similarity_matrices, actor_map, movie_stats = load_data()
+
+THEME_SEARCHES = {
+    "Horror": {
+        "triggers": [
+            "scary", "horror", "haunted", "ghost", "ghosts", "creepy",
+            "terrifying", "frightening", "spooky", "paranormal", "supernatural",
+            "demon", "demons", "zombie", "zombies", "slasher", "killer"
+        ],
+        "genres": ["horror"],
+        "keywords": [
+            "horror", "haunt", "ghost", "supernatural", "paranormal", "demon",
+            "monster", "vampire", "zombie", "slasher", "killer", "murder",
+            "nightmare", "evil", "fear", "death", "curse", "terror"
+        ],
+    }
+}
 
 # --- 3. STYLING & BACKGROUND ---
 def set_background_and_style(poster_url=None):
@@ -240,6 +263,48 @@ def perform_recommendation(movie_name, basis_name):
     st.session_state['cached_scores'] = scores
     st.session_state['cached_basis_str'] = basis_map.get(basis_name, "are similar to")
 
+def detect_theme_query(user_text):
+    text = user_text.lower()
+    for theme_name, config in THEME_SEARCHES.items():
+        if any(trigger in text for trigger in config["triggers"]):
+            return theme_name, config
+    return None, None
+
+def perform_theme_lookup(theme_name, config):
+    ranked_movies = []
+
+    for _, row in new_df.iterrows():
+        genres = str(row.get('genres', '')).lower()
+        keywords = str(row.get('keywords', '')).lower()
+        tags = str(row.get('tags', '')).lower()
+
+        genre_hits = sum(1 for term in config["genres"] if term in genres)
+        if not genre_hits:
+            continue
+
+        keyword_hits = sum(1 for term in config["keywords"] if term in keywords or term in tags)
+        score = 80 + min(keyword_hits * 4, 20)
+        stats = movie_stats.get(row['title'], {})
+        popularity = float(stats.get('popularity') or 0)
+        vote_average = float(stats.get('vote_average') or 0)
+        ranked_movies.append((score, popularity, vote_average, row['title'], row['movie_id']))
+
+    ranked_movies = sorted(ranked_movies, reverse=True)[:10]
+    rec_names = [movie[3] for movie in ranked_movies]
+    rec_ids = [movie[4] for movie in ranked_movies]
+    posters = asyncio.run(preprocess.fetch_posters_async(rec_ids))
+
+    st.session_state['search_movie'] = theme_name
+    st.session_state['search_basis'] = 'Genre'
+    st.session_state['view_state'] = 'recommend'
+    st.session_state['detail_movie'] = None
+    st.session_state['cached_movies'] = rec_names
+    st.session_state['cached_posters'] = posters
+    st.session_state['cached_scores'] = [f"{movie[0]}%" for movie in ranked_movies]
+    st.session_state['cached_basis_str'] = f"match the **{theme_name}** theme"
+
+    return bool(rec_names)
+
 def perform_actor_lookup(actor_name):
     key = actor_name.lower().strip()
     matches = difflib.get_close_matches(key, actor_map.keys(), n=1, cutoff=0.6)
@@ -277,9 +342,12 @@ def get_gpt_decision(user_text):
     2. MOVIE SEARCH: User asks for movies similar to a specific title.
        Output: {{ "movie": "Title", "basis": "General (Tags)" }}
        
-    3. THEME/GENRE: User asks for a category (e.g., "adult", "scary", "mind blowing").
+    3. THEME/GENRE: User asks for a category (e.g., "adult", "mind blowing").
        Action: Identify a POPULAR movie from TMDB 5000 that fits.
        Output: {{ "movie": "Inception", "basis": "General (Tags)" }} 
+
+    For scary/horror/haunted/ghost/paranormal requests, prefer a well-known horror seed
+    from TMDB 5000 and use basis "Genre".
 
     CRITICAL: 'basis' MUST be one of: ['General (Tags)', 'Genre', 'Cast', 'Keywords', 'Director'].
     Return ONLY JSON.
@@ -459,7 +527,11 @@ def main():
 
             if user_text_input:
                 with st.status("🧠 AI is thinking...", expanded=True) as status_box:
-                    if not os.getenv("GROQ_API_KEY"):
+                    theme_name, theme_config = detect_theme_query(user_text_input)
+                    if theme_name and perform_theme_lookup(theme_name, theme_config):
+                        status_box.update(label=f"Found {theme_name.lower()} movies", state="complete", expanded=False)
+                        st.rerun()
+                    elif not os.getenv("GROQ_API_KEY"):
                         st.error("Missing API Key")
                     else:
                         decision = get_gpt_decision(user_text_input)
