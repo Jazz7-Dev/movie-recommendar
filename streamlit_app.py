@@ -15,13 +15,16 @@ from processing import display
 load_dotenv()
 
 try:
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    client = OpenAI(
+        base_url="https://api.groq.com/openai/v1",
+        api_key=os.getenv("GROQ_API_KEY")
+    )
 except Exception:
     client = None
 
 st.set_page_config(
     page_title="Movie Recommender",
-    page_icon="🎬🍿",
+    page_icon="assets/favicon.png",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -283,7 +286,7 @@ def get_gpt_decision(user_text):
     """
     try:
         response = client.chat.completions.create(
-            model="gpt-4o",
+            model="llama-3.3-70b-versatile",
             messages=[
                 {"role": "system", "content": "Output valid JSON only."},
                 {"role": "user", "content": prompt}
@@ -456,7 +459,7 @@ def main():
 
             if user_text_input:
                 with st.status("🧠 AI is thinking...", expanded=True) as status_box:
-                    if not os.getenv("OPENAI_API_KEY"):
+                    if not os.getenv("GROQ_API_KEY"):
                         st.error("Missing API Key")
                     else:
                         decision = get_gpt_decision(user_text_input)

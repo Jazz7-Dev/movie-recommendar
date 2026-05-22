@@ -13,5 +13,6 @@ Files/*.pkl
 
 # Env files (if you make a venv inside project)
 movie/
+venv/
 
 .env
